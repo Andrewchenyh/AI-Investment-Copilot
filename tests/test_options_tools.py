@@ -1,3 +1,5 @@
+from datetime import date, timedelta
+
 import pandas as pd
 import pytest
 from pydantic import ValidationError
@@ -213,6 +215,54 @@ def test_get_options_chain_tool_selects_contracts_near_target_strike(mocker) -> 
     assert selected_contract.bid_ask_spread == pytest.approx(0.2)
     assert selected_contract.bid_ask_spread_pct == pytest.approx(0.1)
     assert selected_contract.quote_status == "normal"
+
+
+@pytest.mark.parametrize(
+    ("fixed_expiration", "max_days", "expected_day", "checked_days"),
+    [
+        (False, 30, 11, [7, 9, 11]),
+        (False, 10, 7, [7, 9]),
+        (True, 30, 7, [7]),
+    ],
+)
+def test_target_strike_can_select_later_expiration_within_window(
+    mocker, fixed_expiration, max_days, expected_day, checked_days
+) -> None:
+    engine = mocker.patch("tools.options_tools.MarketDataEngine").return_value
+    today = date.today()
+    expirations = {
+        day: (today + timedelta(days=day)).isoformat() for day in [7, 9, 11]
+    }
+    engine.get_option_expirations.return_value = list(expirations.values())
+    chains = {
+        expiration: {
+            "puts": pd.DataFrame(
+                {
+                    "contractSymbol": [f"P{strike}"],
+                    "strike": [strike],
+                    "lastPrice": [2.0],
+                }
+            )
+        }
+        for expiration, strike in zip(expirations.values(), [270, 265, 250])
+    }
+    engine.get_options_chain.side_effect = lambda ticker, expiry: chains[expiry]
+
+    result = get_options_chain_tool(
+        OptionsChainInput(
+            ticker="AAPL",
+            target_strike=250,
+            expiration=expirations[7] if fixed_expiration else None,
+            max_days_to_expiration=max_days,
+        )
+    )
+
+    assert result.expiration == expirations[expected_day]
+    assert result.contracts[0].strike == (250 if expected_day == 11 else 270)
+    assert result.contracts[0].expiration == result.expiration
+    assert engine.get_options_chain.call_args_list == [
+        mocker.call("AAPL", expirations[day]) for day in checked_days
+    ]
 
 
 def test_get_options_chain_tool_preserves_unavailable_numeric_fields(mocker) -> None:
