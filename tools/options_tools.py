@@ -20,6 +20,8 @@ from tools.market_data import (
 
 
 WIDE_BID_ASK_SPREAD_PCT = 0.20
+STRIKE_MATCH_TOLERANCE = 1e-6
+MAX_ADDITIONAL_STRIKE_EXPIRATIONS = 4
 
 QuoteStatus = Literal[
     "normal",
@@ -348,7 +350,10 @@ class OptionsChainInput(BaseModel):
     target_strike: float | None = Field(
         default=None,
         gt=0,
-        description="Optional strike to center the returned contracts around."
+        description=(
+            "Strike to center the sample around. If expiration is unspecified, "
+            "prefer a date in the requested window with this exact strike."
+        ),
     )
     reference_price: float | None = Field(
         default=None,
@@ -390,8 +395,8 @@ def get_options_chain_tool(args: OptionsChainInput) -> OptionsChainOutput:
     """
     Fetch a filtered options chain for a ticker.
 
-    If no expiration is provided, the nearest available expiration is used.
-    Returns a limited list of structured option contracts for the requested side.
+    With a target strike and no fixed expiration, look for an exact match
+    within the requested days-to-expiration window.
     """
     engine = MarketDataEngine()
 
@@ -406,8 +411,8 @@ def get_options_chain_tool(args: OptionsChainInput) -> OptionsChainOutput:
         max_days_to_expiration=args.max_days_to_expiration,
     )
 
-    chain = engine.get_options_chain(args.ticker, expiration)
-    option_df = chain["puts"] if args.option_type == "put" else chain["calls"]
+    chain_side = f"{args.option_type}s"
+    option_df = engine.get_options_chain(args.ticker, expiration)[chain_side]
 
     if option_df.empty:
         raise ValueError(
@@ -424,6 +429,34 @@ def get_options_chain_tool(args: OptionsChainInput) -> OptionsChainOutput:
             f"No valid {args.option_type} contracts found for ticker "
             f"'{args.ticker}' at expiration '{expiration}'."
         )
+
+    target_strike = args.target_strike
+    if (
+        target_strike is not None
+        and args.expiration is None
+        and not (option_df["strike"] - target_strike).abs().le(STRIKE_MATCH_TOLERANCE).any()
+    ):
+        today = date.today()
+        later_expirations = [
+            candidate for candidate in sorted(set(expirations))
+            if candidate > expiration
+            and args.min_days_to_expiration
+            <= (date.fromisoformat(candidate) - today).days
+            <= args.max_days_to_expiration
+        ]
+        for candidate in later_expirations[:MAX_ADDITIONAL_STRIKE_EXPIRATIONS]:
+            try:
+                candidate_df = engine.get_options_chain(args.ticker, candidate)[chain_side]
+                if candidate_df.empty:
+                    continue
+                candidate_df = _prepare_option_contracts(candidate_df, require_contract_symbol=True)
+            except ValueError:
+                continue
+            if (candidate_df["strike"] - target_strike).abs().le(STRIKE_MATCH_TOLERANCE).any():
+                expiration = candidate
+                option_df = candidate_df
+                expiration_selection_basis = "exact_strike_in_preferred_window"
+                break
 
     reference_price = args.reference_price
     if reference_price is None and args.target_strike is None:
@@ -606,8 +639,9 @@ def analyze_cash_secured_put_tool(
                 f"at expiration '{args.expiration}'."
             )
 
-        strike_tolerance = 1e-6
-        matches = puts_df[(puts_df["strike"] - args.strike).abs() <= strike_tolerance].copy()
+        matches = puts_df[
+            (puts_df["strike"] - args.strike).abs() <= STRIKE_MATCH_TOLERANCE
+        ].copy()
         if matches.empty:
             nearby = puts_df.assign(
                 distance_to_target=(puts_df["strike"] - args.strike).abs()
