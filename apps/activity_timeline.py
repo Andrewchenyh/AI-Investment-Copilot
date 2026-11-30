@@ -1,43 +1,37 @@
 from typing import Any
 
 
+_TOOL_ACTIVITIES = {
+    "get_current_price": "latest closing price",
+    "get_historical_volatility": "historical volatility",
+    "analyze_technical_indicators": "technical indicators",
+    "get_options_chain": "option quotes",
+    "analyze_cash_secured_put": "put payoff",
+}
+
+
 def describe_activity_event(
     event_name: str,
     event_data: dict[str, Any],
 ) -> str | None:
     if event_name == "start":
-        return "Analysis started."
+        return "Starting your analysis…"
 
-    if event_name == "thought":
-        if event_data["action_type"] == "final_answer":
-            return (
-                f"Step {event_data['step']}: "
-                "Synthesizing the grounded response."
-            )
+    if event_name == "thought" and event_data["action_type"] == "final_answer":
+        return "Writing up the results…"
 
-        return None
-
-    if event_name == "tool_call":
-        return (
-            f"Step {event_data['step']}: Running "
-            f"`{event_data['tool_name']}`."
-        )
-
-    if event_name == "tool_result":
-        tool_name = event_data["tool_name"]
-
+    if event_name in {"tool_call", "tool_result"}:
+        subject = _TOOL_ACTIVITIES.get(event_data["tool_name"], "market data")
+        if event_name == "tool_call":
+            return f"Checking {subject}…"
         if event_data["success"]:
-            return f"`{tool_name}` completed successfully."
-
-        return (
-            f"`{tool_name}` could not complete; "
-            "the agent is adjusting its approach."
-        )
+            return f"Checked {subject}."
+        return f"Couldn’t check {subject}."
 
     if event_name == "final_answer":
-        return "Analysis completed."
+        return "Analysis complete."
 
     if event_name == "error":
-        return "Analysis stopped before completion."
+        return "Analysis interrupted."
 
     return None
