@@ -1,5 +1,6 @@
 import httpx
 import pytest
+from google.genai.errors import ClientError
 
 from agents.react_agent import (
     DEFAULT_AGENT_RUNTIME_SECONDS,
@@ -201,6 +202,45 @@ def test_model_timeout_raises_after_retry_limit(mocker) -> None:
         )
 
     assert llm_step.call_count == 2
+
+
+@pytest.mark.parametrize(
+    ("retry_hint", "runtime_seconds", "expected_delay"),
+    [("15s", 120, 16), ("15s", 10, None), ("3600s", 120, None), (None, 120, None)],
+)
+def test_provider_rate_limit_retry_respects_hint_and_deadline(
+    mocker, retry_hint, runtime_seconds, expected_delay
+) -> None:
+    agent = object.__new__(ReActAgent)
+    agent.max_runtime_seconds = runtime_seconds
+    agent.max_steps = 1
+    agent.max_step_validation_retries = 1
+    mocker.patch("agents.react_agent.time.monotonic", return_value=0)
+    sleep = mocker.patch("agents.react_agent.time.sleep")
+    rate_limit = ClientError(
+        429,
+        {"error": {"details": [
+            {"@type": "type.googleapis.com/google.rpc.RetryInfo", "retryDelay": retry_hint}
+        ]}},
+    )
+    final_step = AgentStep(
+        thought="The retry succeeded.",
+        action_type="final_answer",
+        final_answer="Grounded answer.",
+    )
+    llm_step = mocker.patch.object(agent, "_llm_step", side_effect=[rate_limit, final_step])
+
+    result = agent.ask("test question", trace_id="trace-123")
+
+    if expected_delay is None:
+        sleep.assert_not_called()
+        llm_step.assert_called_once()
+        assert result["status"] == "error"
+        assert "rate limiting" in result["message"]
+    else:
+        sleep.assert_called_once_with(expected_delay)
+        assert llm_step.call_count == 2
+        assert result["answer"] == "Grounded answer."
 
 
 def test_timeout_and_validation_retries_use_independent_budgets(
