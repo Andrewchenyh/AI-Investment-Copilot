@@ -18,7 +18,7 @@ from tools.setup_registry import build_tool_registry
 
 
 DEFAULT_OUTPUT_PATH = Path("evals/results/latest_golden_eval.json")
-DEFAULT_CASE_DELAY_SECONDS = 10.0
+DEFAULT_CASE_DELAY_SECONDS = 0.0
 
 
 class EvaluationAgent(Protocol):
@@ -376,8 +376,8 @@ def main() -> None:
         type=float,
         default=DEFAULT_CASE_DELAY_SECONDS,
         help=(
-            "Seconds to wait between golden cases "
-            "to reduce provider rate-limit pressure."
+            "Seconds to wait between golden cases. Defaults to no wait. "
+            "Set a positive delay to reduce provider rate-limit pressure."
         ),
     )
     args = parser.parse_args()
