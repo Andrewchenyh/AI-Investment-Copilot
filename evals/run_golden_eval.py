@@ -161,6 +161,7 @@ def evaluate_record(
     agent: EvaluationAgent,
     judge: GeminiJudge | None = None,
 ) -> dict[str, Any]:
+    started = time.perf_counter()
     try:
         result = agent.ask(record["query"], trace_id=str(uuid4()))
     except Exception as exc:
@@ -169,6 +170,7 @@ def evaluate_record(
             "message": f"{type(exc).__name__}: {exc}",
             "trace": [],
         }
+    agent_seconds = time.perf_counter() - started
 
     answer = result.get("answer") or ""
     trace = result.get("trace") or []
@@ -223,7 +225,9 @@ def evaluate_record(
 
     judge_score = None
     judge_error = None
+    judge_seconds = None
     if judge is not None and answer:
+        judge_started = time.perf_counter()
         try:
             judge_score = judge.score(
                 query=record["query"],
@@ -232,6 +236,7 @@ def evaluate_record(
             ).model_dump()
         except Exception as exc:
             judge_error = f"{type(exc).__name__}: {exc}"
+        judge_seconds = round(time.perf_counter() - judge_started, 3)
 
     return {
         "id": record["id"],
@@ -240,6 +245,11 @@ def evaluate_record(
         "status": result.get("status"),
         "error": result.get("message"),
         "passed": passed,
+        "timing_seconds": {
+            "agent": round(agent_seconds, 3),
+            "judge": judge_seconds,
+            "total": round(time.perf_counter() - started, 3),
+        },
         "checks": {
             "status_pass": status_pass,
             "required_tool_calls_pass": required_tool_calls_pass,
@@ -291,9 +301,14 @@ def evaluate_records(
         results.append(result)
 
         status = "PASS" if result["passed"] else "FAIL"
+        timing = result["timing_seconds"]
+        durations = [f"agent {timing['agent']:.1f}s"]
+        if timing["judge"] is not None:
+            durations.append(f"judge {timing['judge']:.1f}s")
         print(
             f"[{index + 1}/{total}] "
-            f"{record['id']}: {status}"
+            f"{record['id']}: {status} ({', '.join(durations)})",
+            flush=True,
         )
 
         has_next_record = index < total - 1
