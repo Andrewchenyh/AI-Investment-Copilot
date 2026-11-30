@@ -208,7 +208,7 @@ def test_options_figure_summarizes_quote_quality_and_layout() -> None:
     assert figure.layout.legend.orientation == "h"
 
 
-def test_options_figure_explains_sample_without_usable_quotes() -> None:
+def test_options_figure_shows_only_liquidity_without_usable_quotes() -> None:
     snapshot = liquidity_snapshot(
         points=(
             liquidity_point(
@@ -237,13 +237,32 @@ def test_options_figure_explains_sample_without_usable_quotes() -> None:
         "Open interest",
         "Volume",
     ]
-    assert any(
-        annotation.text
-        == "No usable two-sided quotes in the selected contract sample."
-        for annotation in figure.layout.annotations
+    assert [label.text for label in figure.layout.annotations] == ["Liquidity by strike"]
+    assert "Unavailable" not in figure.layout.title.text
+    assert figure.layout.yaxis.title.text == "Contracts"
+    assert figure.layout.xaxis.title.text == "Strike"
+    assert "xaxis2" not in figure.layout
+
+
+def test_options_figure_omits_section_for_ten_contracts_with_nothing_to_plot() -> None:
+    points = tuple(
+        liquidity_point(contract_symbol=f"P{strike}", strike=strike, quote_status="unavailable",
+                        bid=0, ask=None, volume=None, open_interest=0)
+        for strike in range(180, 190)
     )
-    assert "Crossed 1" in figure.layout.title.text
-    assert "Unavailable 1" in figure.layout.title.text
+    assert build_options_liquidity_figure(liquidity_snapshot(points=points, ticker="NVDA")) is None
+
+
+def test_options_figure_shows_only_quotes_without_liquidity_counts() -> None:
+    point = liquidity_point(
+        contract_symbol="P180", strike=180, quote_status="normal",
+        bid=1.9, ask=2.1, mid_price=2.0, bid_ask_spread=0.2, bid_ask_spread_pct=0.1,
+    )
+    figure = build_options_liquidity_figure(liquidity_snapshot(points=(point,)))
+    assert [trace.name for trace in figure.data] == ["Midpoint curve", "Normal quote"]
+    assert figure.layout.yaxis.title.text == "Premium per share"
+    assert figure.layout.xaxis.title.text == "Strike"
+    assert "xaxis2" not in figure.layout
 
 
 @pytest.mark.parametrize(
