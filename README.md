@@ -13,12 +13,11 @@ The project is designed to demonstrate applied AI engineering across agent orche
 | Area | Latest verified result |
 |---|---|
 | Product | Interactive Streamlit research dashboard complete |
-| Automated tests | **419 passing pytest tests** |
-| Golden evaluation | **10/10 queries passed (100%)** |
-| LLM-as-judge | **5.0/5.0 average** across grounding, reasoning, hallucination control, and overall quality |
-| Judge failures | **0** |
+| Automated tests | **452 passing pytest tests** |
+| Golden benchmark | **50 queries** |
+| Saved live evaluation | [Latest recorded results](evals/results/latest_golden_eval.json) |
 
-The golden pass/fail result is determined by deterministic contracts. LLM-as-judge scoring is an additional diagnostic signal and does not override those checks. See the [latest golden-evaluation result](evals/results/latest_golden_eval.json).
+Deterministic checks determine which queries pass. Optional LLM judge scores appear alongside the per-query results.
 
 ---
 
@@ -27,11 +26,7 @@ The golden pass/fail result is determined by deterministic contracts. LLM-as-jud
 Ask questions such as:
 
 ```text
-Is it a good time to write a cash-secured put on ORCL?
-```
-
-```text
-Is it a good time to write a $170 cash-secured put on ORCL?
+Is it a good time to write a $220 cash-secured put on AMZN?
 ```
 
 ```text
@@ -39,7 +34,11 @@ Analyze AAPL using RSI 14 and a 50-day moving average.
 ```
 
 ```text
-Compare ORCL and MSFT for writing cash-secured puts.
+How volatile has TSLA been recently?
+```
+
+```text
+Is it a good time to write a cash-secured put on NVDA?
 ```
 
 The copilot can:
@@ -56,14 +55,13 @@ The copilot can:
 
 The frontend is a thin client over the FastAPI streaming API. It contains:
 
-- a polished research brief with preset and free-form queries
-- live status, evidence-count, and tool-count metrics
-- a real-time agent activity timeline and trace ID
-- a grounded-evidence table built from successful tool observations
+- a question field with editable examples for stocks and options
+- live progress and figures as market data arrives
+- a “Figures and sources” table built from successful tool observations
 - an expiration payoff chart with strike, spot, break-even, maximum profit, and maximum loss
 - an options-market-quality dashboard with bid/ask ranges, quote status, open interest, and volume by strike
 - a technical-indicator dashboard covering price positioning, RSI (14), and MACD
-- a developer trace for inspecting the complete agent workflow
+- an expandable activity log with the trace ID and complete tool trace
 
 The charts are generated from validated tool outputs—not values parsed from the model's prose.
 
@@ -134,7 +132,7 @@ Every model response is validated as an `AgentStep`. A step must select exactly 
 The loop includes:
 
 - maximum-step and total-runtime guardrails
-- model-request timeouts with one bounded retry for transient HTTP timeouts
+- bounded retries for transient model timeouts and provider rate limits with a retry hint
 - one bounded retry for invalid structured model output
 - safe tool-error observations instead of process crashes
 - workflow-correction events when a CSP answer is attempted before analysis
@@ -164,6 +162,7 @@ The registry validates inputs and outputs, controls which tools the model can ex
 The model plans the workflow, but deterministic code protects important financial constraints:
 
 - explicit strikes are extracted from the user query and enforced on chain retrieval and CSP analysis
+- exact-strike lookups check later dates in the preferred window when the user leaves expiration open
 - default option selection uses a defined expiration policy and reference-price filtering
 - bid/ask data is classified as normal, wide, crossed, or unavailable
 - premium selection records whether it came from user input, a bid/ask midpoint, or the last price
@@ -229,7 +228,7 @@ The evaluation stack separates deterministic correctness from probabilistic qual
 
 ### 1. Pytest Suite
 
-The current suite contains **419 passing tests** covering:
+The current suite contains **452 passing tests** covering:
 
 - agent-step schemas, validation retries, timeout retries, and runtime guards
 - deterministic strike preservation and CSP workflow correction
@@ -249,11 +248,11 @@ python -m pytest
 
 ### 2. Golden Query Dataset
 
-The 10-case JSONL benchmark covers:
+The 50-case benchmark contains the original 10 queries and 40 variations. [Golden query dataset](evals/golden_queries.jsonl)
 
 - vague CSP selection
 - explicit strike preservation
-- explicit 30–60 DTE constraints
+- requested days-to-expiration windows
 - technical analysis
 - historical volatility
 - multi-ticker CSP comparison
@@ -284,13 +283,14 @@ Judge failures are isolated from deterministic evaluation. Judge scores are save
 
 ### 5. Persistence and Reporting
 
-Evaluation runs can be stored in SQLite and converted into Markdown reports. The runner waits between cases by default to reduce provider rate-limit pressure.
+Evaluation runs can be stored in SQLite and converted into Markdown reports. The runner starts each case as soon as the previous one finishes. Add `--delay-seconds 10` for a 10-second pause between cases to reduce provider rate limiting.
+
+Each case prints the time spent running the agent, including tools and retries, and the time spent on optional judge scoring. The result JSON stores these durations and the total case time under `timing_seconds`.
 
 Run all golden cases with judge scoring and persistence:
 
 ```bash
 python -m evals.run_golden_eval \
-  --limit 10 \
   --judge \
   --save-db
 ```
@@ -531,7 +531,7 @@ docker compose down
 curl -X POST "http://127.0.0.1:8000/analyze" \
   -H "Content-Type: application/json" \
   -H "X-API-Key: dev-secret-key" \
-  -d '{"session_id":"demo-session","query":"What is ORCL recent historical volatility?"}'
+  -d '{"session_id":"demo-session","query":"How volatile has TSLA been recently?"}'
 ```
 
 ### Stream an Analysis
@@ -540,7 +540,7 @@ curl -X POST "http://127.0.0.1:8000/analyze" \
 curl -N -X POST "http://127.0.0.1:8000/analyze/stream" \
   -H "Content-Type: application/json" \
   -H "X-API-Key: dev-secret-key" \
-  -d '{"session_id":"demo-session","query":"Is it a good time to write a cash-secured put on ORCL?"}'
+  -d '{"session_id":"demo-session","query":"Is it a good time to write a cash-secured put on NVDA?"}'
 ```
 
 ### Compare Tickers
@@ -604,7 +604,7 @@ A separate manual workflow runs golden evaluations with an optional judge, persi
 - structured logging, trace propagation, and metrics
 - Docker backend, Docker Compose, and GitHub Actions CI
 - interactive Streamlit dashboard with technical, options, and payoff visualizations
-- 419-test automated suite and 10-query golden benchmark
+- 452-test automated suite and 50-query golden benchmark
 - optional LLM-as-judge, SQLite persistence, and Markdown reporting
 
 ### Next
