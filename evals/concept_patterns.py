@@ -16,6 +16,7 @@ ANSWER_CONCEPT_PATTERN_TEXT: Final[
     "strike": (
         r"\bstrike(?:\s+price)?\b",
         r"\bexercise\s+price\b",
+        r"\$\s*\d[\d,]*(?:\.\d+)?\s+cash[\s‐‑‒–—-]+secured\s+puts?\b",
     ),
     "expiration": (
         r"\bexpiration\b",
@@ -45,6 +46,7 @@ ANSWER_CONCEPT_PATTERN_TEXT: Final[
         r"(?:required|requirement|collateral)\b",
         r"\brequires?\s+\$?[\d,]+(?:\.\d+)?\s+"
         r"in\s+(?:cash|collateral)\b",
+        r"\b\d[\d,]*(?:\.\d+)?\s+in\s+cash\s+as\s+collateral\b",
         r"\brequired\s+to\s+collateralize\b",
         r"\bcollateral\s+(?:required|requirement)\b",
     ),
