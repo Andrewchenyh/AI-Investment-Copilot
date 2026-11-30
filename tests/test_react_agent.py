@@ -12,7 +12,7 @@ def make_agent(step: AgentStep, max_steps: int = 1) -> ReActAgent:
     agent = object.__new__(ReActAgent)
     agent.max_steps = max_steps
     agent.max_runtime_seconds = DEFAULT_AGENT_RUNTIME_SECONDS
-    agent._get_validated_llm_step = (lambda user_query, trace: step)
+    agent._get_validated_llm_step = lambda user_query, trace, *, deadline: step
     return agent
 
 
@@ -176,7 +176,7 @@ def test_final_answer_is_accepted_after_soft_runtime_deadline(mocker) -> None:
         side_effect=[0.0, 0.0, DEFAULT_AGENT_RUNTIME_SECONDS],
     )
 
-    def finish_after_deadline(user_query, trace):
+    def finish_after_deadline(user_query, trace, *, deadline):
         monotonic()
         return final_step
 
