@@ -13,10 +13,36 @@ The dashboard shows the selected contract, its quote quality, and a payoff chart
 ## How it works
 
 ```mermaid
-flowchart LR
-    UI["Streamlit dashboard"] <-->|"Streamed events"| API["FastAPI"]
-    API <--> Agent["Gemini ReAct agent"]
-    Agent <-->|"Tool calls and results"| Tools["Python tools and market data"]
+flowchart TD
+    UI["Streamlit Research Dashboard"] -->|"HTTP + SSE"| API["FastAPI API"]
+
+    API --> AUTH["API Key + Redis Rate Limit"]
+    API --> SERVICE["Analysis / Comparison Service"]
+    API --> OPS["History + Metrics Endpoints"]
+
+    SERVICE --> AGENT["Custom ReAct Agent"]
+    AGENT --> STEP["Pydantic AgentStep"]
+    AGENT --> GUARDS["Constraint + Workflow Guards"]
+    AGENT --> REGISTRY["Typed Tool Registry"]
+
+    REGISTRY --> PRICE["Current Price"]
+    REGISTRY --> VOL["Historical Volatility"]
+    REGISTRY --> TECH["Technical Indicators"]
+    REGISTRY --> CHAIN["Options Chain"]
+    REGISTRY --> CSP["Cash-Secured Put Analysis"]
+
+    PRICE --> DATA["Market Data + Deterministic Quant Logic"]
+    VOL --> DATA
+    TECH --> DATA
+    CHAIN --> DATA
+    CSP --> DATA
+
+    REDIS["Redis"] <--> AUTH
+    REDIS <--> REGISTRY
+    REDIS <--> OPS
+
+    SERVICE --> OBS["Trace IDs + JSON Logs + Metrics"]
+    REGISTRY --> OBS
 ```
 
 The agent uses each tool result to decide what to fetch next. Pydantic validates tool inputs and outputs, Python computes the financial metrics, and Streamlit builds charts directly from the results. The options tools flag wide, crossed, or missing quotes and label each premium’s source. FastAPI streams progress and assigns a trace ID for debugging. [Agent](agents/react_agent.py) · [Options tools](tools/options_tools.py) · [Dashboard](apps/streamlit_app.py)
