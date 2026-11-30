@@ -367,7 +367,9 @@ def test_evaluate_record_applies_answer_contracts() -> None:
     assert result["passed"] is False
 
 
-def test_evaluate_record_isolates_agent_exceptions() -> None:
+def test_evaluate_record_isolates_agent_exceptions(mocker) -> None:
+    mocker.patch("evals.run_golden_eval.time.perf_counter", side_effect=[10, 34, 34.001])
+
     class FailingAgent:
         def ask(self, user_query: str, trace_id: str) -> dict:
             raise RuntimeError("provider unavailable")
@@ -392,13 +394,19 @@ def test_evaluate_record_isolates_agent_exceptions() -> None:
 
     assert result["status"] == "error"
     assert result["error"] == "RuntimeError: provider unavailable"
+    assert result["timing_seconds"] == {"agent": 24.0, "judge": None, "total": 24.001}
     assert result["checks"]["status_pass"] is False
     assert result["missing_answer_literals"] == ["AAPL"]
     assert result["missing_answer_concepts"] == ["rsi_14"]
     assert result["passed"] is False
 
 
-def test_evaluate_record_isolates_optional_judge_errors() -> None:
+def test_evaluate_record_isolates_optional_judge_errors(mocker) -> None:
+    mocker.patch(
+        "evals.run_golden_eval.time.perf_counter",
+        side_effect=[10, 34, 34.001, 36.501, 36.502],
+    )
+
     class FakeAgent:
         def ask(self, user_query: str, trace_id: str) -> dict:
             return {
@@ -442,6 +450,7 @@ def test_evaluate_record_isolates_optional_judge_errors() -> None:
     assert result["passed"] is True
     assert result["judge_score"] is None
     assert result["judge_error"] == "RuntimeError: judge unavailable"
+    assert result["timing_seconds"] == {"agent": 24.0, "judge": 2.5, "total": 26.502}
 
 
 def test_evaluate_records_sleeps_only_between_cases(capsys) -> None:
