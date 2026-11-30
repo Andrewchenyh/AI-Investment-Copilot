@@ -486,7 +486,7 @@ def test_evaluate_records_sleeps_only_between_cases(capsys) -> None:
     assert capsys.readouterr().out.count("Waiting 2.5s") == 2
 
 
-def test_evaluate_records_skips_zero_delay() -> None:
+def test_evaluate_records_skips_delay_by_default() -> None:
     class FakeAgent:
         def ask(self, user_query: str, trace_id: str) -> dict:
             return {
@@ -506,7 +506,6 @@ def test_evaluate_records_skips_zero_delay() -> None:
             evaluation_record("second"),
         ],
         FakeAgent(),
-        delay_seconds=0,
         sleep_fn=fail_if_called,
     )
 
