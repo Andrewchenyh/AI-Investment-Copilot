@@ -21,6 +21,32 @@ DEFAULT_MODEL_REQUEST_TIMEOUT_MS = 50_000
 DEFAULT_AGENT_RUNTIME_SECONDS = 120.0
 DEFAULT_MODEL_TIMEOUT_RETRIES = 1
 DEFAULT_MODEL_TIMEOUT_RETRY_DELAY_SECONDS = 1.0
+MAX_RATE_LIMIT_WAIT_SECONDS = 60.0
+
+
+def _rate_limit_retry_delay(error: errors.ClientError) -> float | None:
+    payload = error.details
+    if not isinstance(payload, dict):
+        return None
+    provider_error = payload.get("error", payload)
+    details = provider_error.get("details") if isinstance(provider_error, dict) else None
+    if not isinstance(details, list):
+        return None
+
+    for detail in details:
+        if not isinstance(detail, dict) or detail.get("@type") != "type.googleapis.com/google.rpc.RetryInfo":
+            continue
+        delay = detail.get("retryDelay")
+        if not isinstance(delay, str) or not delay.endswith("s"):
+            continue
+        try:
+            seconds = float(delay[:-1])
+        except ValueError:
+            continue
+        # The structured retry hint can truncate fractional seconds.
+        if 0 <= seconds <= MAX_RATE_LIMIT_WAIT_SECONDS - 1:
+            return seconds + 1
+    return None
 
 
 class AgentStepValidationError(RuntimeError):
@@ -31,7 +57,7 @@ class ReActAgent:
     def __init__(
         self,
         tool_registry,
-        model_id: str = "gemini-3.1-flash-lite",
+        model_id: str = "gemini-3.8-flash",
         max_steps: int = 10,
         max_step_validation_retries: int = 1,
         model_request_timeout_ms: int = DEFAULT_MODEL_REQUEST_TIMEOUT_MS,
@@ -141,6 +167,7 @@ class ReActAgent:
                 - tool_args_json must be a valid JSON object encoded as a string.
                 - Treat deterministically extracted constraints as immutable.
                 - When required_csp_strike is present, pass it as target_strike to get_options_chain and as strike to analyze_cash_secured_put.
+                - If a strike is requested and the query leaves the expiration open, omit expiration in get_options_chain and use the returned date for analyze_cash_secured_put.
                 - Never silently substitute a different strike for an explicitly requested strike.
                 - For a cash-secured-put query, after selecting a contract from get_options_chain, call analyze_cash_secured_put for every ticker listed in pending_csp_analysis_tickers before returning a final answer.
                 - For every successful analyze_cash_secured_put observation, the final answer must explicitly report the ticker, spot price, strike, expiration, premium, break-even price, and cash required.
@@ -208,9 +235,12 @@ class ReActAgent:
         self,
         user_query: str,
         trace: list[dict[str, Any]],
+        *,
+        deadline: float | None = None,
     ) -> AgentStep:
         validation_failures = 0
         timeout_failures = 0
+        retried_rate_limit = False
 
         while True:
             try:
@@ -233,6 +263,17 @@ class ReActAgent:
 
                 if self.model_timeout_retry_delay_seconds > 0:
                     time.sleep(self.model_timeout_retry_delay_seconds)
+
+            except errors.ClientError as exc:
+                if exc.code != 429 or retried_rate_limit:
+                    raise
+
+                delay = _rate_limit_retry_delay(exc)
+                if delay is None or (deadline is not None and time.monotonic() + delay >= deadline):
+                    raise
+
+                retried_rate_limit = True
+                time.sleep(delay)
 
             except ValidationError as exc:
                 validation_failures += 1
@@ -321,6 +362,7 @@ class ReActAgent:
                 agent_step = self._get_validated_llm_step(
                     user_query=user_query,
                     trace=trace,
+                    deadline=started_at + self.max_runtime_seconds,
                 )
             except AgentStepValidationError:
                 error_payload = {
@@ -338,19 +380,21 @@ class ReActAgent:
                     "data": error_payload,
                 }
                 return
-            except errors.ServerError as exc:
-                if exc.code != 503:
+            except (errors.ClientError, errors.ServerError) as exc:
+                if exc.code not in {429, 503}:
                     raise
 
+                message = (
+                    "The AI provider is rate limiting requests."
+                    if exc.code == 429
+                    else "The AI provider is temporarily busy."
+                )
                 yield {
                     "event": "error",
                     "data": {
                         "status": "error",
                         "trace_id": trace_id,
-                        "message": (
-                            "The AI provider is temporarily busy. "
-                            "Please try again in a moment."
-                        ),
+                        "message": f"{message} Please try again in a moment.",
                         "trace": trace,
                     },
                 }
