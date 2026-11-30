@@ -57,7 +57,7 @@ class ReActAgent:
     def __init__(
         self,
         tool_registry,
-        model_id: str = "gemini-3.8-flash",
+        model_id: str = "gemini-4-hydrogen",
         max_steps: int = 10,
         max_step_validation_retries: int = 1,
         model_request_timeout_ms: int = DEFAULT_MODEL_REQUEST_TIMEOUT_MS,
@@ -146,7 +146,7 @@ class ReActAgent:
                 - pending_csp_analysis_tickers: {pending_csp_tickers}
 
                 Trace so far:
-                {json.dumps(trace, indent=2)}
+                {json.dumps(trace, separators=(",", ":"))}
 
                 Return JSON with this structure:
                 {{
@@ -161,7 +161,7 @@ class ReActAgent:
 
                 Rules:
                 - Choose exactly one action each turn.
-                - If you still need data, choose tool_call.
+                - Reuse observations for the same ticker and date. Choose tool_call when additional evidence is needed.
                 - If you have enough evidence, choose final_answer.
                 - Final answers must cite the relevant observed numbers.
                 - tool_args_json must be a valid JSON object encoded as a string.
@@ -174,7 +174,7 @@ class ReActAgent:
                 - For comparisons, report those required fields separately for every analyzed ticker.
                 - Copy these financial values from the tool observation; do not recompute or estimate them.
                 - get_options_chain returns a filtered sample. Do not describe the sample's lowest or highest returned strike as the lowest or highest strike in the complete options chain.
-                - Format final answers as readable Markdown using short paragraphs and concise bullets when appropriate.
+                - Lead with the conclusion, then give the supporting figures and material risks once. Use concise Markdown and expand when the user requests detail.
                 - Do not wrap tickers, dates, financial values, or percentages in backticks or code formatting.
                 """
 
