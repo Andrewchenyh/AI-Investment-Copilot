@@ -1,4 +1,6 @@
 import os
+from dataclasses import dataclass, field
+from html import escape
 from pathlib import Path
 
 import requests
@@ -6,389 +8,225 @@ import streamlit as st
 from dotenv import load_dotenv
 
 from apps.activity_timeline import describe_activity_event
+from apps.charts import build_csp_payoff_figure, build_technical_snapshot_figure
+from apps.csp_payoff import build_csp_payoff_series
 from apps.grounded_evidence import build_grounded_evidence
+from apps.options_charts import build_options_liquidity_figure
+from apps.options_liquidity import build_options_liquidity_snapshot, format_selection_basis
 from apps.sse_client import (
     SSEProtocolError,
     parse_sse_lines,
     require_terminal_event,
     validate_event_payloads,
 )
-
-from apps.csp_payoff import build_csp_payoff_series
-from apps.charts import (
-    build_csp_payoff_figure,
-    build_technical_snapshot_figure,
-)
-from apps.options_charts import build_options_liquidity_figure
-from apps.options_liquidity import (
-    build_options_liquidity_snapshot,
-    format_selection_basis,
-)
-from apps.technical_snapshot import (
-    build_technical_snapshot,
-)
+from apps.technical_snapshot import build_technical_snapshot
 
 load_dotenv()
 
 API_BASE_URL = os.getenv("API_BASE_URL", "http://127.0.0.1:8000")
 API_KEY = os.getenv("COPILOT_API_KEY", "")
-STYLE_PATH = (
-    Path(__file__).resolve().parent
-    / "assets"
-    / "styles.css"
-)
+STYLE_PATH = Path(__file__).parent / "assets" / "styles.css"
 
-st.set_page_config(
-    page_title="AI Investment Copilot",
-    layout="wide",
-    initial_sidebar_state="expanded",
-)
-
-st.markdown(
-    f"<style>{STYLE_PATH.read_text(encoding='utf-8')}</style>",
-    unsafe_allow_html=True,
-)
-
-st.markdown(
-    '<p class="eyebrow">AGENTIC INVESTMENT RESEARCH</p>',
-    unsafe_allow_html=True,
-)
-
-st.title("AI Investment Copilot")
-st.markdown(
-    """
-    <p class="hero-copy">
-        An evidence-grounded research agent that selects financial tools,
-        evaluates market and options data, and streams every observable
-        action behind its answer.
-    </p>
-    <div class="capability-row">
-        <span class="capability-chip">Tool-using ReAct agent</span>
-        <span class="capability-chip">Market-data provenance</span>
-        <span class="capability-chip">Quote-quality safeguards</span>
-        <span class="capability-chip">Streaming activity trace</span>
-    </div>
-    """,
-    unsafe_allow_html=True,
-)
-
-PRESET_QUERIES = {
-    "Cash-secured put: ORCL": (
-        "Is it a good time to write a cash-secured put on ORCL?"
-    ),
-    "Explicit strike: ORCL $170 put": (
-        "Is it a good time to write a $170 cash-secured put on ORCL?"
-    ),
-    "Technical indicators: AAPL": (
-        "Analyze AAPL using RSI 14 and 50-day moving average."
-    ),
-    "Volatility: ORCL": (
-        "What is ORCL recent historical volatility?"
-    ),
+EXAMPLES = {
+    "Amazon $220 put": "Is it a good time to write a $220 cash-secured put on AMZN?",
+    "Apple’s moving average": "Analyze AAPL using RSI 14 and a 50-day moving average.",
+    "TSLA volatility": "How volatile has TSLA been recently?",
+    "NVDA put options": "Is it a good time to write a cash-secured put on NVDA?",
 }
 
-with st.sidebar:
-    st.header("Try the Copilot")
 
-    preset_label = st.selectbox(
-        "Demo scenario",
-        options=list(PRESET_QUERIES.keys()),
-    )
-
-    user_query = st.text_area(
-        "Ask a question",
-        value=PRESET_QUERIES[preset_label],
-        height=120,
-    )
-
-    run_button = st.button(
-        "Run Analysis",
-        type="primary",
-        use_container_width=True,
-    )
-
-    with st.expander("Advanced"):
-        session_id = st.text_input(
-            "Session ID",
-            value="demo-session",
-        )
-        st.caption(
-            "The session ID groups saved analysis history."
-        )
-
-    st.caption(
-        "Research assistance only—not financial advice."
-    )
-
-st.subheader("Run Summary")
-metric_col1, metric_col2, metric_col3 = st.columns(3)
-
-status_metric = metric_col1.empty()
-evidence_metric = metric_col2.empty()
-tool_metric = metric_col3.empty()
-
-main_col, activity_col = st.columns(
-    [0.65, 0.35],
-    gap="large",
-)
-
-with main_col:
-    with st.container(
-        border=True,
-        key="research_brief",
-    ):
-        st.subheader("Research Brief")
-        answer_placeholder = st.empty()
-
-    payoff_placeholder = st.empty()
-    options_placeholder = st.empty()
-    technical_placeholder = st.empty()
-
-    with st.container(border=True):
-        st.subheader("Grounded Evidence")
-        grounded_placeholder = st.empty()
-
-with activity_col:
-    with st.container(border=True):
-        st.subheader("Analysis Activity")
-        trace_id_placeholder = st.empty()
-        activity_placeholder = st.empty()
-        trace_expander = st.expander(
-            "Developer Trace",
-            expanded=False,
-        )
+@dataclass
+class Analysis:
+    question: str
+    answer: str = ""
+    error: str = ""
+    trace_id: str = ""
+    trace: list[dict] = field(default_factory=list)
+    activity: list[str] = field(default_factory=list)
 
 
 def stream_sse_events(query: str, session_id: str | None = None):
-    response = requests.post(
+    with requests.post(
         f"{API_BASE_URL}/analyze/stream",
         json={"query": query, "session_id": session_id},
         headers={"X-API-Key": API_KEY},
         stream=True,
         timeout=180,
-    )
-    response.raise_for_status()
-
-    yield from require_terminal_event(
-        validate_event_payloads(
-            parse_sse_lines(
-                response.iter_lines(decode_unicode=True)
-            )
+    ) as response:
+        response.raise_for_status()
+        yield from require_terminal_event(
+            validate_event_payloads(parse_sse_lines(response.iter_lines(decode_unicode=True)))
         )
+
+
+def set_question(question: str):
+    st.session_state.question = question
+    st.session_state.pop("question_error", None)
+
+
+def submit_question():
+    question = st.session_state.question.strip()
+    if not question:
+        st.session_state.question_error = "Enter a question first."
+        return
+    st.session_state.pending_question = question
+    st.session_state.pop("question_error", None)
+
+
+def return_to_editor(question: str):
+    st.session_state.pop("analysis", None)
+    set_question(question)
+
+
+def question_editor():
+    st.title("What are you researching?", anchor=False)
+    editor, examples = st.columns([1.9, 1], gap="large")
+    with editor:
+        with st.form("question_form", border=False):
+            st.text_area(
+                "Your question",
+                key="question",
+                placeholder="Ask about a stock, an option, or a price trend…",
+                height=120,
+                label_visibility="collapsed",
+            )
+            if st.session_state.get("question_error"):
+                st.error(st.session_state.question_error)
+            st.form_submit_button("Analyze", type="primary", on_click=submit_question)
+
+    with examples, st.container(key="examples", gap=None):
+        st.subheader("Start with a topic", anchor=False)
+        for label, question in EXAMPLES.items():
+            st.button(label, on_click=set_question, args=(question,), type="tertiary")
+
+
+def figures_table(rows):
+    st.dataframe(
+        rows,
+        hide_index=True,
+        width="stretch",
+        column_config={"Evidence": "Source or calculation"},
     )
 
 
-status_metric.metric("Status", "Idle")
-evidence_metric.metric("Evidence", "0")
-tool_metric.metric("Tools", "0")
-answer_placeholder.info("Choose a demo query and run the agent.")
-grounded_placeholder.caption(
-    "Financial evidence and provenance will appear after tool execution."
-)
-trace_id_placeholder.caption("Trace ID will appear here.")
-activity_placeholder.caption("Agent actions and tool results will appear here.")
-
-if run_button and user_query:
-    final_trace: list[dict] = []
-    activity_lines: list[str] = []
-    latest_trace_id = None
-    tool_count = 0
-
-    status_metric.metric("Status", "Running")
-    evidence_metric.metric("Evidence", "0")
-    tool_metric.metric("Tools", "0")
-    answer_placeholder.info("Streaming analysis from the FastAPI agent...")
-    payoff_placeholder.empty()
-    options_placeholder.empty()
-    technical_placeholder.empty()
-    grounded_placeholder.empty()
-    trace_id_placeholder.caption("Trace ID: pending")
-    activity_placeholder.empty()
-
+def run_analysis(result: Analysis, session_id: str):
+    progress = st.empty()
+    preview = st.empty()
+    progress.caption("Starting your analysis…")
     try:
-        for event_name, event_data in stream_sse_events(
-            query=user_query,
-            session_id=session_id,
-        ):
-            latest_trace_id = event_data.get("trace_id", latest_trace_id)
+        for event, data in stream_sse_events(result.question, session_id):
+            result.trace_id = data.get("trace_id", result.trace_id)
+            description = describe_activity_event(event, data)
+            if description:
+                result.activity.append(description)
+                progress.caption(description)
 
-            activity_message = describe_activity_event(
-                event_name,
-                event_data,
-            )
-
-            if activity_message is not None:
-                activity_lines.append(activity_message)
-                activity_placeholder.markdown(
-                    "\n".join(
-                        f"- {line}"
-                        for line in activity_lines
-                    )
-                )
-
-            if latest_trace_id:
-                trace_id_placeholder.code(latest_trace_id)
-
-            if event_name == "thought":
-                final_trace.append(event_data)
-
-            elif event_name == "tool_result":
-                final_trace.append(event_data)
-                tool_count += 1
-                tool_metric.metric("Tools", str(tool_count))
-
-                grounded_evidence = build_grounded_evidence(final_trace)
-                evidence_metric.metric(
-                    "Evidence",
-                    str(len(grounded_evidence)),
-                )
-                if grounded_evidence:
-                    grounded_placeholder.dataframe(
-                        grounded_evidence,
-                        use_container_width=True,
-                        hide_index=True,
-                    )
-
-            elif event_name == "final_answer":
-                final_trace = event_data["trace"]
-                payoff_series = build_csp_payoff_series(
-                    final_trace
-                )
-
-                if payoff_series is not None:
-                    payoff_figure = build_csp_payoff_figure(
-                        payoff_series
-                    )
-
-                    with payoff_placeholder.container(
-                        border=True
-                    ):
-                        st.subheader("Expiration Payoff")
-                        st.plotly_chart(
-                            payoff_figure,
-                            width="stretch",
-                            theme=None,
-                            config={
-                                "displayModeBar": False,
-                                "responsive": True,
-                            },
-                        )
-                        st.caption(
-                            f"Scenario assumes a "
-                            f"${payoff_series.premium:,.2f} "
-                            f"premium per share for one "
-                            f"{payoff_series.contract_size}-share "
-                            f"contract. Excludes commissions, "
-                            f"fees, taxes, and early assignment."
-                        )
-
-                options_snapshot = build_options_liquidity_snapshot(
-                    final_trace
-                )
-
-                if options_snapshot is not None:
-                    options_figure = build_options_liquidity_figure(
-                        options_snapshot
-                    )
-                    selection_label = format_selection_basis(
-                        options_snapshot.selection_basis
-                    )
-
-                    with options_placeholder.container(
-                        border=True
-                    ):
-                        st.subheader("Options Market Quality")
-                        st.plotly_chart(
-                            options_figure,
-                            width="stretch",
-                            theme=None,
-                            config={
-                                "displayModeBar": False,
-                                "responsive": True,
-                            },
-                        )
-                        st.caption(
-                            "Selected contract sample based on "
-                            f"{selection_label}. Missing volume or "
-                            "open interest means the data was unavailable, "
-                            "not zero. Crossed and unavailable quotes are "
-                            "excluded from the premium panel."
-                        )
-
-                technical_snapshot = (
-                    build_technical_snapshot(
-                        final_trace
-                    )
-                )
-
-                if technical_snapshot is not None:
-                    technical_figure = (
-                        build_technical_snapshot_figure(
-                            technical_snapshot
-                        )
-                    )
-
-                    with technical_placeholder.container(
-                        border=True
-                    ):
-                        st.subheader(
-                            "Technical Indicator Dashboard"
-                        )
-                        st.plotly_chart(
-                            technical_figure,
-                            width="stretch",
-                            theme=None,
-                            config={
-                                "displayModeBar": False,
-                                "responsive": True,
-                            },
-                        )
-                        st.caption(
-                            "Latest computed daily-indicator "
-                            f"snapshot as of "
-                            f"{technical_snapshot.as_of}. "
-                            "This is not a historical price "
-                            "chart or a forecast."
-                        )
-
-                status_metric.metric("Status", "Complete")
-                answer_placeholder.markdown(event_data["answer"])
-                grounded_evidence = build_grounded_evidence(final_trace)
-                evidence_metric.metric(
-                    "Evidence",
-                    str(len(grounded_evidence)),
-                )
-                if grounded_evidence:
-                    grounded_placeholder.dataframe(
-                        grounded_evidence,
-                        use_container_width=True,
-                        hide_index=True,
-                    )
-
-            elif event_name == "error":
-                status_metric.metric("Status", "Error")
-                answer_placeholder.error(event_data["message"])
-                final_trace = event_data.get("trace", final_trace)
-
-        with trace_expander:
-            st.json(final_trace)
-
+            if event in {"thought", "tool_result"}:
+                result.trace.append(data)
+            if event == "tool_result" and data["success"]:
+                rows = build_grounded_evidence(result.trace)
+                if rows:
+                    with preview.container():
+                        figures_table(rows)
+            elif event == "final_answer":
+                result.answer = data["answer"]
+                result.trace = data["trace"]
+            elif event == "error":
+                result.error = data["message"]
+                result.trace = data.get("trace", result.trace)
     except requests.Timeout:
-        status_metric.metric("Status", "Error")
-        answer_placeholder.error(
-            "The analysis request timed out. Please try again."
-        )
-
+        result.error = "The request timed out. Try asking again."
     except requests.RequestException:
-        status_metric.metric("Status", "Error")
-        answer_placeholder.error(
-            "The analysis service is currently unavailable. "
-            "Please try again."
+        result.error = "The analysis service is unavailable. Try again in a moment."
+    except SSEProtocolError:
+        result.error = "The response was interrupted. Try asking again."
+    finally:
+        progress.empty()
+        preview.empty()
+
+
+def plot(figure):
+    # Plotly's SVG title cannot wrap its source line on narrow viewports.
+    st.html(
+        '<div class="chart-heading" role="heading" aria-level="2">'
+        f'{figure.layout.title.text}</div>'
+    )
+    figure.update_layout(
+        title_text=None,
+        height=figure.layout.height - figure.layout.margin.t + 35,
+        margin_t=35,
+    )
+    st.plotly_chart(figure, width="stretch", theme=None, config={"displayModeBar": False})
+
+
+def show_analysis(result: Analysis):
+    if result.error or not result.answer:
+        st.error(result.error or "The analysis was interrupted. Try asking again.")
+        st.button("Edit question", on_click=return_to_editor, args=(result.question,))
+
+    payoff = build_csp_payoff_series(result.trace)
+    if payoff:
+        plot(build_csp_payoff_figure(payoff))
+        st.caption(
+            f"One {payoff.contract_size}-share contract at a premium of "
+            f"${payoff.premium:,.2f} per share. Excludes fees, taxes and early assignment."
         )
 
-    except SSEProtocolError:
-        status_metric.metric("Status", "Error")
-        answer_placeholder.error(
-            "The analysis stream returned invalid data. "
-            "Please retry the request."
+    if result.answer:
+        with st.container(key="answer"):
+            st.markdown(result.answer)
+
+    options = build_options_liquidity_snapshot(result.trace)
+    if options:
+        plot(build_options_liquidity_figure(options))
+        st.caption(
+            f"Contracts selected by {format_selection_basis(options.selection_basis)}. "
+            "Blank volume or open interest means the data was unavailable. "
+            "The premium chart excludes crossed and unavailable quotes."
         )
+
+    technicals = build_technical_snapshot(result.trace)
+    if technicals:
+        plot(build_technical_snapshot_figure(technicals))
+        st.caption(f"Daily indicators as of {technicals.as_of}.")
+
+    rows = build_grounded_evidence(result.trace)
+    if rows:
+        st.subheader("Figures and sources", anchor=False)
+        figures_table(rows)
+
+    if result.activity or result.trace_id or result.trace:
+        with st.expander("Activity"):
+            for message in result.activity:
+                st.text(message)
+            if result.trace_id:
+                st.caption(f"Trace ID · {result.trace_id}")
+            if result.trace:
+                st.json(result.trace, expanded=False)
+
+
+st.set_page_config(page_title="AI Investment Copilot", layout="wide")
+st.html(STYLE_PATH)
+pending_question = st.session_state.pop("pending_question", None)
+if pending_question:
+    st.session_state.analysis = Analysis(pending_question)
+result = st.session_state.get("analysis")
+
+with st.container(key="masthead", horizontal=True, vertical_alignment="center"):
+    st.markdown("AI Investment Copilot", width="stretch")
+    if result:
+        st.button("New question", type="tertiary", on_click=return_to_editor, args=("",))
+    with st.popover("Session", type="tertiary"):
+        session_id = st.text_input("Session ID", value="demo-session")
+        st.caption("Questions with the same ID are grouped in your history.")
+
+if result:
+    st.html(f'<h1 class="result-question">{escape(result.question)}</h1>')
+    if pending_question:
+        run_analysis(result, session_id)
+    show_analysis(result)
+else:
+    question_editor()
+
+with st.container(key="footnote"):
+    st.caption("For investment research only.")
