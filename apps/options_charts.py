@@ -74,24 +74,35 @@ def _quote_arrays(
 
 def build_options_liquidity_figure(
     snapshot: OptionsLiquiditySnapshot,
-) -> go.Figure:
+) -> go.Figure | None:
+    quoted_points = [
+        point for point in snapshot.points if point.quote_status in {"normal", "wide"}
+    ]
+    open_interest = [point.open_interest for point in snapshot.points]
+    volume = [point.volume for point in snapshot.points]
+    liquidity_series = []
+    if any(open_interest):
+        liquidity_series.append(("Open interest", OPEN_INTEREST_COLOR, open_interest))
+    if any(volume):
+        liquidity_series.append(("Volume", VOLUME_COLOR, volume))
+
+    titles = []
+    if quoted_points:
+        titles.append("Quote midpoint and bid–ask range")
+    if liquidity_series:
+        titles.append("Liquidity by strike")
+    if not titles:
+        return None
+
+    rows = len(titles)
     figure = make_subplots(
-        rows=2,
+        rows=rows,
         cols=1,
         shared_xaxes=True,
-        subplot_titles=(
-            "Quote midpoint and bid–ask range",
-            "Liquidity by strike",
-        ),
-        row_heights=[0.55, 0.45],
+        subplot_titles=titles,
+        row_heights=[0.55, 0.45] if rows == 2 else [1],
         vertical_spacing=0.14,
     )
-
-    quoted_points = [
-        point
-        for point in snapshot.points
-        if point.quote_status in {"normal", "wide"}
-    ]
 
     if quoted_points:
         figure.add_trace(
@@ -193,74 +204,22 @@ def build_options_liquidity_figure(
             col=1,
         )
 
-    strikes = [
-        point.strike
-        for point in snapshot.points
-    ]
-
-    figure.add_trace(
-        go.Bar(
-            x=strikes,
-            y=[
-                point.open_interest
-                for point in snapshot.points
-            ],
-            name="Open interest",
-            marker_color=OPEN_INTEREST_COLOR,
-            customdata=[
-                [point.contract_symbol]
-                for point in snapshot.points
-            ],
-            hovertemplate=(
-                "Contract: %{customdata[0]}"
-                "<br>Strike: %{x:$,.2f}"
-                "<br>Open interest: %{y:,.0f}"
-                "<extra></extra>"
+    for name, color, counts in liquidity_series:
+        figure.add_trace(
+            go.Bar(
+                x=[point.strike for point in snapshot.points],
+                y=counts,
+                name=name,
+                marker_color=color,
+                customdata=[[point.contract_symbol] for point in snapshot.points],
+                hovertemplate=(
+                    "Contract: %{customdata[0]}"
+                    "<br>Strike: %{x:$,.2f}"
+                    f"<br>{name}: %{{y:,.0f}}<extra></extra>"
+                ),
             ),
-        ),
-        row=2,
-        col=1,
-    )
-
-    figure.add_trace(
-        go.Bar(
-            x=strikes,
-            y=[
-                point.volume
-                for point in snapshot.points
-            ],
-            name="Volume",
-            marker_color=VOLUME_COLOR,
-            customdata=[
-                [point.contract_symbol]
-                for point in snapshot.points
-            ],
-            hovertemplate=(
-                "Contract: %{customdata[0]}"
-                "<br>Strike: %{x:$,.2f}"
-                "<br>Volume: %{y:,.0f}"
-                "<extra></extra>"
-            ),
-        ),
-        row=2,
-        col=1,
-    )
-
-    if not quoted_points:
-        figure.add_annotation(
-            text=(
-                "No usable two-sided quotes in "
-                "the selected contract sample."
-            ),
-            x=0.5,
-            y=0.80,
-            xref="paper",
-            yref="paper",
-            showarrow=False,
-            font={
-                "color": "#64748B",
-                "size": 13,
-            },
+            row=rows,
+            col=1,
         )
 
     status_counts = {
@@ -281,6 +240,8 @@ def build_options_liquidity_figure(
         if count > 0
     )
 
+    quote_detail = f"{status_summary} · " if quoted_points else ""
+
     safe_ticker = escape(snapshot.ticker)
     safe_expiration = escape(snapshot.expiration)
     safe_option_type = escape(snapshot.option_type)
@@ -294,14 +255,13 @@ def build_options_liquidity_figure(
                 f"<br><sup>"
                 f"Expiration {safe_expiration} · "
                 f"{snapshot.contract_count} contracts · "
-                f"{status_summary} · "
-                f"{safe_source}"
+                f"{quote_detail}{safe_source}"
                 f"</sup>"
             ),
             "x": 0.02,
             "xanchor": "left",
         },
-        height=720,
+        height=720 if rows == 2 else 430,
         margin={
             "l": 85,
             "r": 45,
@@ -325,37 +285,13 @@ def build_options_liquidity_figure(
         },
     )
 
-    figure.update_xaxes(
-        tickprefix="$",
-        gridcolor=GRID_COLOR,
-        automargin=True,
-        row=1,
-        col=1,
-    )
-    figure.update_yaxes(
-        title_text="Premium per share",
-        tickprefix="$",
-        gridcolor=GRID_COLOR,
-        automargin=True,
-        row=1,
-        col=1,
-    )
-    figure.update_xaxes(
-        title_text="Strike",
-        tickprefix="$",
-        gridcolor=GRID_COLOR,
-        automargin=True,
-        row=2,
-        col=1,
-    )
-    figure.update_yaxes(
-        title_text="Contracts",
-        gridcolor=GRID_COLOR,
-        rangemode="tozero",
-        automargin=True,
-        row=2,
-        col=1,
-    )
+    figure.update_xaxes(tickprefix="$", gridcolor=GRID_COLOR, automargin=True)
+    figure.update_xaxes(title_text="Strike", row=rows, col=1)
+    figure.update_yaxes(gridcolor=GRID_COLOR, automargin=True)
+    if quoted_points:
+        figure.update_yaxes(title_text="Premium per share", tickprefix="$", row=1, col=1)
+    if liquidity_series:
+        figure.update_yaxes(title_text="Contracts", rangemode="tozero", row=rows, col=1)
 
     figure.update_annotations(
         font={
