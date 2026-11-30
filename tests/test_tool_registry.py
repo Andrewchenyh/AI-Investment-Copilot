@@ -1,3 +1,4 @@
+import json
 from unittest.mock import Mock
 
 from pydantic import BaseModel
@@ -63,6 +64,13 @@ def test_market_tool_descriptions_match_their_data_contracts() -> None:
     assert "daily closing price" in price_tool.description
     assert "effective date" in price_tool.description
     assert "realized volatility" in volatility_tool.description
+
+    for name in registry.list_tool_names():
+        tool = registry.get_tool(name)
+        schema_and_fields = tool.describe().split("Input schema: ")[1]
+        schema, fields = schema_and_fields.strip().split("\nOutput fields: ")
+        assert json.loads(schema) == tool.input_model.model_json_schema()
+        assert fields.split(", ") == list(tool.output_model.model_fields)
 
 
 def test_technical_analysis_registry_execution_uses_cache(mocker) -> None:
