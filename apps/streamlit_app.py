@@ -178,12 +178,10 @@ def show_analysis(result: Analysis):
 
     options = build_options_liquidity_snapshot(result.trace)
     if options:
-        plot(build_options_liquidity_figure(options))
-        st.caption(
-            f"Contracts selected by {format_selection_basis(options.selection_basis)}. "
-            "Blank volume or open interest means the data was unavailable. "
-            "The premium chart excludes crossed and unavailable quotes."
-        )
+        options_figure = build_options_liquidity_figure(options)
+        if options_figure is not None:
+            plot(options_figure)
+            st.caption(f"Contracts selected by {format_selection_basis(options.selection_basis)}.")
 
     technicals = build_technical_snapshot(result.trace)
     if technicals:
