@@ -9,7 +9,7 @@ from apps.activity_timeline import describe_activity_event
         (
             "start",
             {"trace_id": "trace-123"},
-            "Analysis started.",
+            "Starting your analysis…",
         ),
         (
             "tool_call",
@@ -17,7 +17,7 @@ from apps.activity_timeline import describe_activity_event
                 "step": 2,
                 "tool_name": "get_options_chain",
             },
-            "Step 2: Running `get_options_chain`.",
+            "Checking option quotes…",
         ),
         (
             "tool_result",
@@ -25,17 +25,17 @@ from apps.activity_timeline import describe_activity_event
                 "tool_name": "get_options_chain",
                 "success": True,
             },
-            "`get_options_chain` completed successfully.",
+            "Checked option quotes.",
         ),
         (
             "final_answer",
             {"answer": "Complete."},
-            "Analysis completed.",
+            "Analysis complete.",
         ),
         (
             "error",
             {"message": "Analysis failed."},
-            "Analysis stopped before completion.",
+            "Analysis interrupted.",
         ),
     ],
 )
@@ -63,7 +63,7 @@ def test_describe_activity_event_reports_final_synthesis_without_thought(
         },
     )
 
-    assert description == "Step 3: Synthesizing the grounded response."
+    assert description == "Writing up the results…"
     assert private_thought not in description
 
 
@@ -92,10 +92,7 @@ def test_describe_activity_event_hides_raw_tool_failure() -> None:
         },
     )
 
-    assert description == (
-        "`get_current_price` could not complete; "
-        "the agent is adjusting its approach."
-    )
+    assert description == "Couldn’t check latest closing price."
     assert raw_error not in description
 
 
