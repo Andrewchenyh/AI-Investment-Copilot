@@ -10,7 +10,7 @@ AI Investment Copilot turns questions about stocks and options into research bri
 
 The dashboard shows the selected contract, its quote quality, and a payoff chart. **Figures and sources** lists values such as the premium, break-even price, and cash required. **Activity** shows which tools ran and what they returned. The copilot also handles questions about technical indicators, historical volatility, and comparisons across tickers.
 
-## How it works
+## Architecture
 
 ```mermaid
 flowchart TD
