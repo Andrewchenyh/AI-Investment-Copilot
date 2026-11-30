@@ -18,16 +18,46 @@ EXPECTED_GOLDEN_QUERY_IDS = {
     "compare_orcl_msft_csp",
     "invalid_fake_ticker",
     "ambiguous_company_name",
-}
-
-SUCCESSFUL_CSP_QUERY_IDS = {
-    "csp_orcl_vague",
-    "csp_orcl_explicit_strike",
-    "csp_orcl_explicit_dte_window",
-    "csp_msft_vague",
-    "csp_nvda_explicit_strike",
-    "compare_orcl_msft_csp",
-    "ambiguous_company_name",
+    "csp_nvda_vague",
+    "csp_aapl_vague",
+    "csp_jpm_vague",
+    "csp_meta_vague",
+    "csp_amzn_explicit_strike",
+    "csp_aapl_explicit_strike",
+    "csp_amd_explicit_strike",
+    "csp_nvda_180_explicit_strike",
+    "csp_xom_explicit_dte_window",
+    "csp_msft_explicit_dte_window",
+    "technical_msft_rsi_sma",
+    "technical_amd_rsi_sma",
+    "volatility_tsla",
+    "volatility_spy_60_days",
+    "compare_amzn_googl_csp",
+    "compare_aapl_meta_csp",
+    "invalid_zzqnotreal_csp",
+    "invalid_qzxnoticker_price",
+    "csp_microsoft_company_name",
+    "csp_alphabet_class_a_company_name",
+    "csp_spy_vague",
+    "csp_googl_vague",
+    "csp_jnj_vague",
+    "csp_cost_vague",
+    "csp_msft_explicit_strike",
+    "csp_jpm_explicit_strike",
+    "csp_googl_explicit_strike",
+    "csp_meta_explicit_strike",
+    "csp_amzn_explicit_dte_window",
+    "csp_xom_150_strike_and_dte_window",
+    "technical_googl_rsi_sma",
+    "technical_jpm_rsi_sma",
+    "volatility_meta",
+    "volatility_qqq_20_days",
+    "compare_jpm_xom_csp",
+    "compare_msft_nvda_csp",
+    "invalid_zvxnotlisted_price",
+    "invalid_qqxfakedata_technical",
+    "csp_jpmorgan_company_name",
+    "csp_coca_cola_company_name",
 }
 
 CORE_CSP_CONCEPTS = {
@@ -43,9 +73,11 @@ CORE_CSP_CONCEPTS = {
 def test_golden_dataset_has_expected_ids() -> None:
     records = load_golden_queries()
     ids = [record["id"] for record in records]
+    queries = {record["query"].strip().casefold() for record in records}
 
     assert len(ids) == len(EXPECTED_GOLDEN_QUERY_IDS)
     assert set(ids) == EXPECTED_GOLDEN_QUERY_IDS
+    assert len(queries) == len(ids)
 
 
 def test_technical_analysis_query_uses_registered_tool_contract() -> None:
@@ -87,21 +119,18 @@ def test_case_specific_answer_contracts_use_registered_semantics() -> None:
 
 
 def test_successful_csp_queries_require_core_financial_concepts() -> None:
-    records_by_id = {
-        record["id"]: record
-        for record in load_golden_queries()
-    }
+    for record in load_golden_queries():
+        if not any(
+            call["tool_name"] == "analyze_cash_secured_put"
+            and call["outcome"] == "success"
+            for call in record["required_tool_calls"]
+        ):
+            continue
 
-    for record_id in sorted(SUCCESSFUL_CSP_QUERY_IDS):
-        concept_names = set(
-            records_by_id[record_id][
-                "required_answer_concepts"
-            ]
-        )
-
+        concept_names = set(record["required_answer_concepts"])
         missing_concepts = CORE_CSP_CONCEPTS - concept_names
         assert not missing_concepts, (
-            f"{record_id} is missing core CSP concepts: "
+            f"{record['id']} is missing core CSP concepts: "
             f"{sorted(missing_concepts)}"
         )
 
