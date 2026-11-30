@@ -1,3 +1,4 @@
+import json
 import logging
 import time
 from typing import Any, Callable, Generic, TypeVar
@@ -29,11 +30,14 @@ class RegisteredTool(Generic[ToolInput, ToolOutput]):
         self.func = func
 
     def describe(self) -> str:
+        input_schema = json.dumps(
+            self.input_model.model_json_schema(), separators=(",", ":")
+        )
         return (
             f"Tool: {self.name}\n"
             f"Description: {self.description}\n"
-            f"Input schema: {self.input_model.model_json_schema()}\n"
-            f"Output schema: {self.output_model.model_json_schema()}\n"
+            f"Input schema: {input_schema}\n"
+            f"Output fields: {', '.join(self.output_model.model_fields)}\n"
         )
 
 
