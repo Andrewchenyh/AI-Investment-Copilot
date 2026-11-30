@@ -61,7 +61,7 @@ def build_judge_prompt(
                 {query}
 
                 Tool trace:
-                {json.dumps(trace, indent=2)}
+                {json.dumps(trace, separators=(",", ":"))}
 
                 Final answer:
                 {answer}
