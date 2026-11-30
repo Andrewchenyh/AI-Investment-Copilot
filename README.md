@@ -45,15 +45,13 @@ flowchart TD
     REGISTRY --> OBS
 ```
 
-The agent uses each tool result to decide what to fetch next. Pydantic validates tool inputs and outputs, Python computes the financial metrics, and Streamlit builds charts directly from the results. The options tools flag wide, crossed, or missing quotes and label each premium’s source. FastAPI streams progress and assigns a trace ID for debugging. [Agent](agents/react_agent.py) · [Options tools](tools/options_tools.py) · [Dashboard](apps/streamlit_app.py)
+The agent uses each tool result to decide what to fetch next. Pydantic validates tool inputs and outputs, Python computes the financial metrics, and Streamlit builds charts directly from the results. [Agent](agents/react_agent.py) · [Options tools](tools/options_tools.py) · [Dashboard](apps/streamlit_app.py)
 
 ## Evaluation
 
-The benchmark grew from 10 to 50 queries. It includes 25 cash-secured put questions covering contract selection, exact strikes, and expiration windows. Five cases each cover technical indicators, historical volatility, ticker comparisons, invalid symbols, and company-name resolution.
+The benchmark has 50 queries, including 25 cash-secured put questions covering contract selection, exact strikes, and expiration windows. Five cases each cover technical indicators, historical volatility, ticker comparisons, invalid symbols, and company-name resolution.
 
 Each case checks whether the agent completed, made the expected tool calls with matching arguments and outcomes, and covered the required terms and concepts. An optional Gemini judge scores answer quality separately. [Evaluator](evals/run_golden_eval.py)
-
-One passing ORCL answer reported that the spot price was 53.96% below the strike. The gap relative to the strike was 35.05%. The next evaluation priority is checking numeric claims, including units and percentage baselines, against tool results. [Example from the saved run](evals/results/latest_golden_eval.json#L441)
 
 After local setup, run the automated tests or reproduce the benchmark with a separate output file.
 
@@ -62,7 +60,7 @@ python -m pytest
 python -m evals.run_golden_eval --output evals/results/local_golden_eval.json
 ```
 
-Add `--limit 5` for a shorter run, `--judge` for separate answer scoring, or `--delay-seconds 10` to pace provider requests. To save a run for reporting, add `--save-db` and run `python -m evals.generate_report`.
+Add `--limit 5` for a shorter run, `--judge` for separate LLM-as-a judge score, or `--delay-seconds 10` to pace provider requests. To save a run for reporting, add `--save-db` and run `python -m evals.generate_report`.
 
 ## Run locally
 
