@@ -1,4 +1,5 @@
 import os
+import re
 from dataclasses import dataclass, field
 from html import escape
 from pathlib import Path
@@ -26,6 +27,18 @@ load_dotenv()
 API_BASE_URL = os.getenv("API_BASE_URL", "http://127.0.0.1:8000")
 API_KEY = os.getenv("COPILOT_API_KEY", "")
 STYLE_PATH = Path(__file__).parent / "assets" / "styles.css"
+
+_DOLLAR_AMOUNT_START = r"[^\S\r\n]*[+\-−]?(?:\d|\.\d)"
+_ANSWER_MARKDOWN_SPANS = re.compile(
+    # Preserve code spans and fences.
+    r"(?<![`~])(?P<delimiter>`+|~{3,})(?![`~])"
+    r"[\s\S]*?(?<![`~])(?P=delimiter)(?![`~])"
+    # Preserve display math and inline math with a distinct closing delimiter.
+    r"|(?<![\\$])\$\$(?!\$)[\s\S]*?(?<![\\$])\$\$(?!\$)"
+    r"|(?<![\\$])\$(?![\s$])(?:\\.|[^\\$\r\n])*?(?<!\s)\$"
+    rf"(?![\w$]|{_DOLLAR_AMOUNT_START})"
+    rf"|(?P<currency>(?<![\\$])\$(?={_DOLLAR_AMOUNT_START}))"
+)
 
 EXAMPLES = {
     "Amazon $220 put": "Is it a good time to write a $220 cash-secured put on AMZN?",
@@ -174,7 +187,12 @@ def show_analysis(result: Analysis):
 
     if result.answer:
         with st.container(key="answer"):
-            st.markdown(result.answer)
+            # Streamlit can interpret text between two prices as LaTeX.
+            answer_markdown = _ANSWER_MARKDOWN_SPANS.sub(
+                lambda match: r"\$" if match.lastgroup == "currency" else match[0],
+                result.answer,
+            )
+            st.markdown(answer_markdown)
 
     options = build_options_liquidity_snapshot(result.trace)
     if options:
