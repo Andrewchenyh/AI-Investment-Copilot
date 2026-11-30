@@ -53,6 +53,10 @@ def test_compiled_catalog_matches_text_catalog() -> None:
             "strike",
         ),
         (
+            "Writing a $200 cash-secured put on NVDA involves significant considerations.",
+            "strike",
+        ),
+        (
             "The contract expires next Friday.",
             "expiration",
         ),
@@ -102,6 +106,10 @@ def test_compiled_catalog_matches_text_catalog() -> None:
         ),
         (
             "This position requires $17,000 in cash.",
+            "cash_required",
+        ),
+        (
+            "You are committing 62000.00 in cash as collateral.",
             "cash_required",
         ),
         (
