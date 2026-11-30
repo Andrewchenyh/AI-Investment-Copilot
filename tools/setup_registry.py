@@ -68,7 +68,11 @@ def build_tool_registry() -> ToolRegistry:
     registry.register(
         RegisteredTool(
             name="get_options_chain",
-            description="Fetch a limited set of option contracts for a ticker, expiration, and option type.",
+            description=(
+                "Fetch a sample of option contracts with quotes and liquidity. "
+                "When both target_strike and reference_price are omitted, "
+                "the tool fetches the latest close to rank strikes."
+            ),
             input_model=OptionsChainInput,
             output_model=OptionsChainOutput,
             func=get_options_chain_tool,
@@ -78,7 +82,10 @@ def build_tool_registry() -> ToolRegistry:
     registry.register(
         RegisteredTool(
             name="analyze_cash_secured_put",
-            description="Analyze a candidate short cash-secured put using spot price, strike, expiration, and premium.",
+            description=(
+                "Analyze a short cash-secured put for a strike and expiration. "
+                "The payoff analysis includes the latest closing price."
+            ),
             input_model=CashSecuredPutInput,
             output_model=CashSecuredPutOutput,
             func=analyze_cash_secured_put_tool,
